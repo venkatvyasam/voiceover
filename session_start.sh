@@ -29,6 +29,9 @@ if ! ready; then
     say "voiceover needs uv to install its voice. Run: curl -LsSf https://astral.sh/uv/install.sh | sh   then start a new session."
   else
     rmdir "$DATA/setup.lock" 2>/dev/null   # left behind by a setup that was interrupted
+    # Claude Code stops a hook's whole process group when it's done with it, which would cut
+    # setup off mid-download. Job control (set -m) starts setup in its own group instead.
+    set -m
     bg=$(command -v nohup)   # Git Bash on Windows may not have nohup
     $bg "$ROOT/setup.sh" >> "$DATA/setup.log" 2>&1 < /dev/null &
     say "voiceover: setting up the voice in the background (about 340 MB, a minute or two). You'll hear it say it's ready. Then type  ! vo help  to see the controls."
