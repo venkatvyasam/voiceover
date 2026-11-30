@@ -46,6 +46,7 @@ Type these in a terminal, or in Claude Code with a `!` in front (`! voice pause`
 | `voice stop` (`vo s`) | stop speaking |
 | `voice pause` / `voice resume` (`vo p` / `vo r`) | pause / resume |
 | `voice again` (`vo a`) | say this session's last reply, even one that came while muted (outside Claude Code: the last reply from any session) |
+| `voice again 2` (`vo a 2`, `vo a 3`) | say the reply before that, or the one before that |
 | `vo +.2` / `vo -.1` | speak faster / slower by that much; remembered, and heard once the chunk playing now ends |
 | `vo 1.3` | set the speed directly (0.5 to 2) |
 | `vo reset` | speed back to the default (1.1) |
@@ -55,7 +56,7 @@ Type these in a terminal, or in Claude Code with a `!` in front (`! voice pause`
 | `voice read FILE` | read a document aloud with [readalong](https://github.com/venkatvyasam/readalong), if it's installed (optional; readalong is private for now, so the link only works if you have access) |
 | `voice help` | help |
 
-Speech stops by itself when you send your next message. Start a silent session with `SPEAK=0 claude`.
+Speech stops by itself when you send your next message. If you send a voice command as a message instead (where `!` doesn't run it directly), Claude's reply to it isn't read aloud, and what was playing carries on. Start a silent session with `SPEAK=0 claude`.
 
 ## Change the voice
 

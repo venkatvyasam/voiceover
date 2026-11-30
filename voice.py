@@ -23,6 +23,9 @@ SESSION_MUTE_DIR = CLAUDE / "speak-muted"
 SPEED_FILE = CLAUDE / "speak-speed"
 NUMBER = re.compile(r"^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)$")   # 1.3, +.2, -0.1, 2
 SESSION = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+# A message that is a voice command: "vo" or "voice" and at most three more words ("vo mute here").
+# Longer messages that start with "voice" are questions for Claude, not commands.
+VOICE_COMMAND = re.compile(r"\s*!?\s*(voice|vo)(\s+\S+){0,3}\s*$", re.I)
 
 USAGE = """\
 voice: controls for the Claude Code voice-over   (vo is the short form)
@@ -32,6 +35,7 @@ Inside Claude Code, start with !   e.g.  ! voice pause
   voice pause         pause                                    vo p
   voice resume        continue where it paused                 vo r
   voice again         say the last reply, even if muted        vo a
+  voice again 2       say the reply before that (up to 3 back) vo a 2
   voice +.2           speak faster by 0.2 (use - for slower)   vo -.1
   voice 1.3           set the speed (0.5 to 2)                 vo 1.3
   voice reset         speed back to the default (1.1)
@@ -149,9 +153,12 @@ def is_replay(pid: int) -> bool:
         return False
 
 
-def again_file() -> Path:
-    """What `voice again` repeats: inside Claude Code, that session's last spoken reply; elsewhere, the last from any session."""
-    return DATA / "last-by-session" / f"{SESSION}.txt" if SESSION else DATA / "last.txt"
+def again_file(n: int = 1) -> Path:
+    """What `voice again` repeats: inside Claude Code, that session's reply n back (1 = the last);
+    elsewhere, the last from any session."""
+    if not SESSION:
+        return DATA / "last.txt"
+    return DATA / "last-by-session" / (f"{SESSION}.txt" if n == 1 else f"{SESSION}.{n}.txt")
 
 
 def saved_audio_matches(text: Path) -> bool:
@@ -233,13 +240,21 @@ def on_prompt() -> None:
     """UserPromptSubmit hook: stop the old reply when you send a new message.
 
     Silent on purpose: this hook's output would be added to Claude's context. A message that
-    is itself a voice command (e.g. "voice resume") must not stop the speech it targets.
+    is itself a voice command (e.g. "vo reset", where `!` didn't run it directly) must not stop
+    the speech it targets, and Claude's reply to it shouldn't be read aloud either: the mark
+    file tells the Stop hook (speak_reply.py) to stay quiet.
     """
     try:
-        prompt = json.load(sys.stdin).get("prompt") or ""
+        payload = json.load(sys.stdin)
     except Exception:
-        prompt = ""
-    if not re.match(r"\s*!?\s*(voice|vo)\b", prompt, re.I):
+        payload = {}
+    prompt = payload.get("prompt") or ""
+    mark = DATA / "last-by-session" / f"{payload.get('session_id') or '?'}.vo-command"
+    if VOICE_COMMAND.match(prompt):
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+    else:
+        remove(mark)
         stop_all()
 
 
@@ -273,9 +288,16 @@ def main(args: list[str]) -> int:
         else:
             print("nothing paused")
     elif cmd in ("again", "a", "repeat", "replay"):
-        text = again_file()
+        if where.isdigit() and not 1 <= int(where) <= 3:
+            print("voiceover keeps this session's last 3 replies: vo a, vo a 2 or vo a 3")
+            return 1
+        n = int(where) if where.isdigit() else 1   # `vo a 2`: the reply before the last
+        if n > 1 and not SESSION:
+            print(f"run this inside Claude Code, with ! in front:  ! vo a {n}")
+            return 1
+        text = again_file(n)
         if not nonempty(text):
-            print("nothing spoken yet to repeat")
+            print("nothing spoken yet to repeat" if n == 1 else f"no reply saved {n} back yet")
             return 0
         stop_all()
         py = sys.executable
@@ -283,7 +305,7 @@ def main(args: list[str]) -> int:
             spawn([py, str(HERE / "speak.py"), "--play", str(DATA / "last.wav")])
         else:                           # another session spoke since, or the reply was cut off
             spawn([py, str(HERE / "speak.py"), text.read_text()])
-        print("saying the last reply again")
+        print("saying the last reply again" if n == 1 else f"saying the reply {n} back")
     elif cmd in ("status", "st"):
         status()
     elif cmd in ("mute", "m"):

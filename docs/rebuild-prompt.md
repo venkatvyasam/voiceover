@@ -274,10 +274,13 @@ MAX_CHARS = 5000    # ~4-5 minutes of speech; cut at a sentence end
 TAIL_BYTES = 4_000_000
 MUTE_FLAG = ~/.claude/.speak-off           # voice mute / unmute
 SESSION_MUTE_DIR = ~/.claude/speak-muted   # one empty file per muted session id
-SESSION_LAST_DIR = DATA / "last-by-session"  # each session's last reply text (spoken or muted), for voice again
+SESSION_LAST_DIR = DATA / "last-by-session"  # each session's last few replies (spoken or muted), for voice again
+HISTORY = 3         # replies kept per session: voice again, voice again 2, voice again 3
 ```
 
 `already_taken(session, text) -> bool` (guard 2: if old install.sh hooks and the plugin's both fire, each reply is spoken once): `key = sha1(f"{session}\n{text}")`; holding `lock()` on `DATA/hook.lock` opened in mode `"a"` (the two copies run at the same moment), return True if `SESSION_LAST_DIR/<session>.taken` holds `key` and was written less than 60 s ago; otherwise write `key` there and return False.
+
+`remember(session, line)`: keep the session's last `HISTORY` replies. `path(1)` is `<session>.txt`, `path(n)` is `<session>.<n>.txt`. If `path(1)` already holds this exact line, return (the other copy of the hook). Otherwise shift `path(n-1)` onto `path(n)` for n from `HISTORY` down to 2 (`Path.replace`), then write the line to `path(1)`.
 
 `stop_old_speech()`: `pid = read_pid(DATA/"speak.pid", "speak.py")`; if found, `os.kill(pid, signal.SIGTERM)`.
 
@@ -346,27 +349,28 @@ Walk the lines building `[text, is_list_item]` pieces: a line matching `LIST_MAR
 4. Only if the key `last_assistant_message` is absent entirely (old Claude Code versions): use `transcript_path` with `last_assistant_text`; if missing -> `skipped: no reply text and no transcript`; source = "transcript".
 5. No text -> `skipped: no reply text found`. `speakable()` returns None -> `skipped: nothing speakable (only code, tables or headings)`.
 6. `--dry-run`: print the line and return.
-7. Muted: if `MUTE_FLAG` exists (`all sessions muted (voice unmute)`), or env `SPEAK == "0"` (`session started with SPEAK=0`, so `SPEAK=0 claude` is a silent session), or `SESSION_MUTE_DIR/<session>` exists (`this session muted (! voice unmute here)`): write the line to `last-by-session/<session>.txt` anyway (so `voice again` reads this reply when asked, not an older one that happened to be spoken), log `skipped: <reason>; saved for voice again`, and return.
-8. If `already_taken(session, line)`, log `skipped: already spoken by the other copy of this hook (run ./uninstall.sh in the old folder)` and return. Otherwise `stop_old_speech()` (a new reply replaces the old one). Log `spoke N chars (payload|transcript): <first 80 chars repr>`. Write the line to `last-by-session/<session>.txt`. Start `spawn(SPEAK + [line], LOG)` (so speak.py errors land in the log).
+7. If `SESSION_LAST_DIR/<session>.vo-command` exists (voice.py's on-prompt hook leaves it when the user's message was a voice command, e.g. `vo reset` sent as a message where `!` doesn't run it), log `skipped: a reply to a voice command` and return: nothing is spoken, the reply playing carries on, nothing is saved. Don't delete the mark here (a second copy of the hook must see it too); the next normal message removes it.
+8. Muted: if `MUTE_FLAG` exists (`all sessions muted (voice unmute)`), or env `SPEAK == "0"` (`session started with SPEAK=0`, so `SPEAK=0 claude` is a silent session), or `SESSION_MUTE_DIR/<session>` exists (`this session muted (! voice unmute here)`): `remember(session, line)` anyway (so `voice again` reads this reply when asked, not an older one that happened to be spoken), log `skipped: <reason>; saved for voice again`, and return.
+9. If `already_taken(session, line)`, log `skipped: already spoken by the other copy of this hook (run ./uninstall.sh in the old folder)` and return. Otherwise `stop_old_speech()` (a new reply replaces the old one). Log `spoke N chars (payload|transcript): <first 80 chars repr>`. `remember(session, line)`. Start `spawn(SPEAK + [line], LOG)` (so speak.py errors land in the log).
 
 ## voice (bash) and voice.py (the user's control panel, installed as `voice` and `vo`)
 `voice` is only a wrapper: `DIR=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)`, then `exec "$DIR/run" voice.py "$@"`.
 
-`voice.py` uses only the standard library and `common` at the top (`voice help` and `voice status` work before setup). `HERE` = resolved folder, `LOG = DATA/"speak.log"`, `MUTE_FLAG = ~/.claude/.speak-off`, `SESSION_MUTE_DIR = ~/.claude/speak-muted`, `SPEED_FILE = ~/.claude/speak-speed`, `NUMBER = re.compile(r"^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)$")`, `SESSION = os.environ.get("CLAUDE_CODE_SESSION_ID", "")` (set inside Claude Code `!` commands). All `last.*`, `speak.*` and `engine.json` paths are under `DATA`.
+`voice.py` uses only the standard library and `common` at the top (`voice help` and `voice status` work before setup). `HERE` = resolved folder, `LOG = DATA/"speak.log"`, `MUTE_FLAG = ~/.claude/.speak-off`, `SESSION_MUTE_DIR = ~/.claude/speak-muted`, `SPEED_FILE = ~/.claude/speak-speed`, `NUMBER = re.compile(r"^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)$")`, `SESSION = os.environ.get("CLAUDE_CODE_SESSION_ID", "")` (set inside Claude Code `!` commands), `VOICE_COMMAND = re.compile(r"\s*!?\s*(voice|vo)(\s+\S+){0,3}\s*$", re.I)` (`vo` or `voice` and at most three more words; longer messages starting with "voice" are questions for Claude). All `last.*`, `speak.*` and `engine.json` paths are under `DATA`.
 - `speak_py_setting(name)`: `VOICE` or `SPEED` read from the top of speak.py with `re.search(rf'^{name} = "?([^"\s]+)"?', text, re.M)`.
 - `current_speed()`: the stripped contents of `SPEED_FILE` if it fully matches `[0-9]*\.?[0-9]+`, else `speak_py_setting("SPEED")`. Returned as text, as written.
 - `set_speed(arg)`: if `reset`, delete `SPEED_FILE` and take `current_speed()` as the new speed. Otherwise a signed arg (`+.2`, `-.1`) is added to the current speed and an unsigned one (`1.3`) replaces it; `clamped` = outside 0.5–2; clamp, and format with `f"{v:.2f}".rstrip("0").rstrip(".")` (`1.30` -> `1.3`, `2.00` -> `2`); write it plus `\n` to `SPEED_FILE`. Either way, delete `last.wav` (the saved audio is at the old speed, so `voice again` makes it fresh), and print `speed 1.3x (was 1.1x)`, or `speed 2x (was 1.1x; the range is 0.5 to 2)` when clamped. If a replay is playing (the speech process's psutil `cmdline()` contains `--play`), also print `the replay playing now keeps its speed; the next reply, or vo a, uses <new>x`.
 - `speech_pid()`: `read_pid(DATA/"speak.pid", "speak.py")`. `engine_pid()`: the `pid` in `engine.json`, if `is_running(pid, "voice_server.py")`.
 - `stop_all()`: `os.kill(speech_pid, SIGTERM)` if any (ignore `OSError`); delete `speak.state`, `speak.pid`, `speak.pause`.
 - `playback()`: empty when there is no speech process; `paused` when `speak.pause` holds its number (before speak.py has noticed); else the stripped `speak.state`.
-- `again_file()`: `DATA/last-by-session/<SESSION>.txt` if `SESSION`, else `DATA/last.txt`. `saved_audio_matches(file)`: `last.wav` non-empty AND the file's bytes equal `last.txt`'s.
+- `again_file(n=1)`: without `SESSION`, `DATA/last.txt`; with it, `DATA/last-by-session/<SESSION>.txt` for n = 1, else `<SESSION>.<n>.txt`. `saved_audio_matches(file)`: `last.wav` non-empty AND the file's bytes equal `last.txt`'s.
 - `venv_python()`: `DATA/.venv/bin/python` or `DATA/.venv/Scripts/python.exe`, whichever exists (for the status Setup line).
 - `main(args)`: `first = args[0]` or `help`. **First**, if `first` matches `NUMBER`, `set_speed(first)` and return 0 (before dash-stripping, or `-.1` would become `.1`). Then `cmd = first.lower().lstrip("-")` (so `stop`, `-stop`, `s` all work), `where` = second word lowercased.
 - Commands:
   - `stop|s` -> stop_all; print `stopped`.
   - `pause|p` -> if there is a speech process and `playback()` is non-empty, write its number to `speak.pause` and print `paused (voice resume to continue)` (works before the first sound too); else `nothing playing`.
   - `resume|r|continue` -> if `playback()` is `paused`, delete `speak.pause` and print `resumed`; else `nothing paused`.
-  - `again|a|repeat|replay` -> if the again file is empty/missing print `nothing spoken yet to repeat`; else stop_all, then if saved audio matches `spawn([sys.executable, HERE/"speak.py", "--play", DATA/"last.wav"])` (instant, and pause works the same), else `spawn([sys.executable, speak.py, <file's text>])` (regenerates); print `saying the last reply again`.
+  - `again|a|repeat|replay` -> a second word that is a number outside 1–3 prints `voiceover keeps this session's last 3 replies: vo a, vo a 2 or vo a 3` (return 1); `n` = that number, else 1; n > 1 without `SESSION` prints `run this inside Claude Code, with ! in front:  ! vo a <n>` (return 1). If `again_file(n)` is empty/missing print `nothing spoken yet to repeat` (n = 1) or `no reply saved <n> back yet`; else stop_all, then if saved audio matches `spawn([sys.executable, HERE/"speak.py", "--play", DATA/"last.wav"])` (instant, and pause works the same), else `spawn([sys.executable, speak.py, <file's text>])` (regenerates); print `saying the last reply again` (n = 1) or `saying the reply <n> back`.
   - `speed` -> with a second word matching `NUMBER` or equal to `reset`, `set_speed` it; otherwise print `speed <current>x  (vo +.2 faster, vo -.1 slower, vo reset for the default)`.
   - `reset` -> `set_speed("reset")`.
   - `status|st` -> print `Voice-over status` then lines: `All sessions:  MUTED  (voice unmute)` or `on`; `This session:` MUTED / `silent (started with SPEAK=0)` / `on`, or `run '! voice status' inside Claude Code to see` when there's no session id; `Playback:` `paused  (voice resume)`, `speaking`, `preparing speech`, or `idle`; `Setup:` only when `venv_python()` or the model is missing: `downloading the voice now (see <DATA>/setup.log)` if `DATA/setup.lock` is a folder, else `not done yet (it runs by itself at the next session start, or run /voiceover:setup)`; `Voice engine:` `loaded (quick start; quits after 45 minutes unused)` if `engine_pid()`, else `not loaded (the next reply takes ~6s to start)`; `Voice:` `<VOICE> at <speed>x speed  (vo +.2 faster, vo -.1 slower)`; `Again:` `nothing spoken yet` / `ready, instant` / `regenerates (~3s)`; `Last reply:` the last line starting `--- ` in speak.log for this session (containing `[first 8 chars of session id]`), falling back to the most recent overall, without the `--- `, or `nothing logged yet`. Labels are padded so values line up (`  All sessions:  `, `  Playback:      `).
@@ -375,7 +379,7 @@ Walk the lines building `[text, is_list_item]` pieces: a line matching `LIST_MAR
   - `read` -> if `shutil.which("readalong")`, run it with the remaining arguments and return its exit code; else print `voice read needs readalong: github.com/venkatvyasam/readalong` and return 1. (Optional external tool; this repo does not read documents itself.)
   - `help|h` -> usage text (below).
   - anything else -> `voice: unknown command '<x>' (nothing was changed)`, blank line, usage, return 1.
-- `--on-prompt` (the UserPromptSubmit hook), checked in `__main__` before `main`: read the hook JSON on stdin; if `prompt` matches `re.match(r"\s*!?\s*(voice|vo)\b", p, re.I)` do nothing (a voice command must not stop the speech it targets), otherwise stop_all. Wrapped in `try/except Exception: pass`; print nothing, always exit 0.
+- `--on-prompt` (the UserPromptSubmit hook), checked in `__main__` before `main`: read the hook JSON on stdin; `mark = DATA/last-by-session/<session_id or ?>.vo-command`. If `prompt` matches `VOICE_COMMAND`, create the mark (a voice command must not stop the speech it targets, and Claude's reply to it shouldn't be spoken); otherwise delete the mark and stop_all. Wrapped in `try/except Exception: pass`; print nothing, always exit 0.
 - Usage text:
 ```
 voice: controls for the Claude Code voice-over   (vo is the short form)
@@ -385,6 +389,7 @@ Inside Claude Code, start with !   e.g.  ! voice pause
   voice pause         pause                                    vo p
   voice resume        continue where it paused                 vo r
   voice again         say the last reply, even if muted        vo a
+  voice again 2       say the reply before that (up to 3 back) vo a 2
   voice +.2           speak faster by 0.2 (use - for slower)   vo -.1
   voice 1.3           set the speed (0.5 to 2)                 vo 1.3
   voice reset         speed back to the default (1.1)

@@ -34,7 +34,8 @@ MAX_CHARS = 5000   # ~4-5 minutes of speech; longer replies are cut at a sentenc
 TAIL_BYTES = 4_000_000
 MUTE_FLAG = os.path.expanduser("~/.claude/.speak-off")            # voice mute / unmute
 SESSION_MUTE_DIR = os.path.expanduser("~/.claude/speak-muted")    # voice mute here: one file per session id
-SESSION_LAST_DIR = DATA / "last-by-session"                        # voice again: each session's last spoken reply
+SESSION_LAST_DIR = DATA / "last-by-session"                        # voice again: each session's last few replies
+HISTORY = 3        # replies kept per session: `voice again` is the last, `voice again 2` the one before, ...
 
 
 def log(session: str, msg: str) -> None:
@@ -58,6 +59,24 @@ def already_taken(session: str, text: str) -> bool:
             return True
         mark.write_text(key)
     return False
+
+
+def remember(session: str, line: str) -> None:
+    """Keep this session's last HISTORY replies for `voice again`.
+
+    <session>.txt is the latest, <session>.2.txt the one before, and so on.
+    """
+    def path(n: int) -> Path:
+        return SESSION_LAST_DIR / (f"{session}.txt" if n == 1 else f"{session}.{n}.txt")
+    try:
+        if path(1).read_text() == line:
+            return   # the same reply again (the other copy of this hook)
+    except OSError:
+        pass
+    for n in range(HISTORY, 1, -1):   # 2 -> 3, then 1 -> 2
+        if path(n - 1).exists():
+            path(n - 1).replace(path(n))
+    path(1).write_text(line)
 
 
 def stop_old_speech() -> None:
@@ -277,6 +296,12 @@ def main() -> None:
         print(line)
         return
 
+    # A reply to a voice command ("vo reset" sent as a message, where `!` doesn't run it
+    # directly): say nothing, and let the reply that was playing carry on. voice.py's
+    # UserPromptSubmit hook leaves this mark when the message was a voice command.
+    if (SESSION_LAST_DIR / f"{session}.vo-command").exists():
+        return log(session, "skipped: a reply to a voice command")
+
     # Muted: don't speak, but keep the reply, so `voice again` reads this one when asked
     # (not an older reply that happened to be spoken).
     muted = ("all sessions muted (voice unmute)" if os.path.exists(MUTE_FLAG)
@@ -284,14 +309,14 @@ def main() -> None:
              else "this session muted (! voice unmute here)" if os.path.exists(os.path.join(SESSION_MUTE_DIR, session))
              else None)
     if muted:
-        (SESSION_LAST_DIR / f"{session}.txt").write_text(line)
+        remember(session, line)
         return log(session, f"skipped: {muted}; saved for voice again")
 
     if already_taken(session, line):
         return log(session, "skipped: already spoken by the other copy of this hook (run ./uninstall.sh in the old folder)")
     stop_old_speech()
     log(session, f"spoke {len(line)} chars ({source}): {line[:80]!r}")
-    (SESSION_LAST_DIR / f"{session}.txt").write_text(line)
+    remember(session, line)
     spawn(SPEAK + [line], LOG)   # speak.py errors land in the log too
 
 
