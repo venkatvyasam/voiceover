@@ -244,6 +244,15 @@ def on_prompt() -> None:
     the speech it targets, and Claude's reply to it shouldn't be read aloud either: the mark
     file tells the Stop hook (speak_reply.py) to stay quiet.
     """
+    # After an update and /reload-plugins, this hook already runs from the new plugin folder,
+    # but SessionStart hasn't run to tell the `voice` wrapper. Point it here now.
+    root = DATA / "root"
+    try:
+        old = root.read_text().strip() if root.exists() else ""
+        if old != HERE.as_posix():
+            root.write_text(HERE.as_posix() + "\n")
+    except OSError:
+        pass
     try:
         payload = json.load(sys.stdin)
     except Exception:

@@ -379,7 +379,7 @@ Walk the lines building `[text, is_list_item]` pieces: a line matching `LIST_MAR
   - `read` -> if `shutil.which("readalong")`, run it with the remaining arguments and return its exit code; else print `voice read needs readalong: github.com/venkatvyasam/readalong` and return 1. (Optional external tool; this repo does not read documents itself.)
   - `help|h` -> usage text (below).
   - anything else -> `voice: unknown command '<x>' (nothing was changed)`, blank line, usage, return 1.
-- `--on-prompt` (the UserPromptSubmit hook), checked in `__main__` before `main`: read the hook JSON on stdin; `mark = DATA/last-by-session/<session_id or ?>.vo-command`. If `prompt` matches `VOICE_COMMAND`, create the mark (a voice command must not stop the speech it targets, and Claude's reply to it shouldn't be spoken); otherwise delete the mark and stop_all. Wrapped in `try/except Exception: pass`; print nothing, always exit 0.
+- `--on-prompt` (the UserPromptSubmit hook), checked in `__main__` before `main`: first, if `DATA/root` doesn't hold `HERE.as_posix()`, write it (after an update and `/reload-plugins` this hook already runs from the new plugin folder, but SessionStart hasn't told the `voice` wrapper; ignore OSError). Then read the hook JSON on stdin; `mark = DATA/last-by-session/<session_id or ?>.vo-command`. If `prompt` matches `VOICE_COMMAND`, create the mark (a voice command must not stop the speech it targets, and Claude's reply to it shouldn't be spoken); otherwise delete the mark and stop_all. Wrapped in `try/except Exception: pass`; print nothing, always exit 0.
 - Usage text:
 ```
 voice: controls for the Claude Code voice-over   (vo is the short form)
