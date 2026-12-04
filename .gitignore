@@ -26,3 +26,4 @@ hook.lock
 
 # Local notes, not published
 docs/decisions.html
+docs/demo-prompt.md
