@@ -298,6 +298,8 @@ s = re.sub(r"\s*[—–]\s*", ", ", s)                  # em/en dashes read badl
 return re.sub(r"\s+", " ", s).strip()
 ```
 
+`shorten_links(s)`: say what a web link is, not the whole address, and leave out commit hashes. `URL_RE = r"<?https?://[^\s<>()\[\]]+>?"`; for each link, strip `<>` and keep trailing `.,;:!?'"` after the replacement. A GitHub `/pull/N` link becomes "pull request N", `/issues/N` "issue N", a GitHub `/commit/` link "a commit link"; any other link "a link to " + its host without `www.`, last two labels (three when the second-to-last is 3 letters or fewer, e.g. bbc.co.uk). Then `HASH_RE = r"(?i:\b(commit)\s+)?\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b"` (7 to 40 hex characters with at least one letter and one digit, so numbers and words are safe): "commit 4ac15d7" becomes "the commit" ("The commit" if capitalised), a hash alone becomes "a commit"; finally "the the commit" becomes "the commit".
+
 `shorten_paths(s)`: a path read in full is unlistenable; say the name at its end.
 ```python
 PATH_RE = re.compile(
@@ -336,7 +338,7 @@ Walk the lines building `[text, is_list_item]` pieces: a line matching `LIST_MAR
 
 `speakable(text) -> str | None`:
 1. Replace fenced code blocks `re.sub(r"```.*?```", "\n\n\x00\n\n", text, flags=re.S)` (a placeholder, so the colon rule below can see that something followed).
-2. Split into blocks on `\n\s*\n`. For each block (stripped): append `None` if empty, the `\x00` placeholder, starts with `#` (heading) or `>` (quote). Drop lines starting with `|` (tables); if no lines remain append `None`. Join the remaining lines with `join_lines(lines)` (below; lists are kept, because often the list is the whole answer) and run `say_powers(drop_foreign_scripts(shorten_paths(strip_markdown(joined))))`. Append it if `len >= 15`, else `None`.
+2. Split into blocks on `\n\s*\n`. For each block (stripped): append `None` if empty, the `\x00` placeholder, starts with `#` (heading) or `>` (quote). Drop lines starting with `|` (tables); if no lines remain append `None`. Join the remaining lines with `join_lines(lines)` (below; lists are kept, because often the list is the whole answer) and run `say_powers(drop_foreign_scripts(shorten_paths(shorten_links(strip_markdown(joined)))))`. Append it if `len >= 15`, else `None`.
 3. Dangling colons: for each kept block ending in `:`, look at the very next entry in the list; if it is `None` (what it introduced was dropped), split the block into sentences with `r"(?<=[.!?])\s+(?=[A-Z])"`, drop sentences ending in `:`, and keep the rest (or `None`).
 4. Add a `.` to any remaining part not ending in `.?!:`; join with spaces. Return `None` if nothing is left.
 5. If longer than `MAX_CHARS`: cut to `MAX_CHARS`, then cut back to the last `". "`, `"? "` or `"! "` if it is beyond position 200, else to the last space.

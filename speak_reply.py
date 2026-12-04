@@ -142,6 +142,44 @@ def drop_foreign_scripts(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+URL_RE = re.compile(r"<?https?://[^\s<>()\[\]]+>?")
+GITHUB_RE = re.compile(r"github\.com/[^/]+/[^/]+/(pull|issues)/(\d+)")
+# A commit hash: 7 to 40 of 0-9 and a-f, with at least one letter and one digit,
+# so plain numbers and ordinary words are never caught.
+HASH_RE = re.compile(r"(?i:\b(commit)\s+)?\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b")
+
+
+def shorten_links(s: str) -> str:
+    """Say what a web link is, not every slash and number in it, and leave out commit hashes.
+
+    "https://github.com/x/y/pull/12" becomes "pull request 12", "https://code.claude.com/docs/..."
+    becomes "a link to claude.com", "commit 4ac15d7" becomes "the commit", and a hash on its
+    own "a commit". The full link stays on screen for anyone who needs it.
+    """
+    def link(m: re.Match) -> str:
+        url = m.group(0).strip("<>")
+        tail = re.search(r"[.,;:!?'\"]+$", url)                # a sentence's full stop is not part of the link
+        url, after = (url[: tail.start()], tail.group(0)) if tail else (url, "")
+        gh = GITHUB_RE.search(url)
+        if gh:
+            said = ("pull request " if gh.group(1) == "pull" else "issue ") + gh.group(2)
+        elif "github.com/" in url and "/commit/" in url:
+            said = "a commit link"
+        else:
+            host = url.split("/")[2].split(":")[0].removeprefix("www.").split(".")
+            keep = 3 if len(host) > 2 and len(host[-2]) <= 3 else 2   # bbc.co.uk, not co.uk
+            said = "a link to " + ".".join(host[-keep:])
+        return said + after
+
+    def commit(m: re.Match) -> str:
+        if m.group(1):                                         # "commit 4ac15d7" -> "the commit"
+            return "The commit" if m.group(1)[0] == "C" else "the commit"
+        return "a commit"                                      # "main is at 4ac15d7" -> "main is at a commit"
+
+    s = HASH_RE.sub(commit, URL_RE.sub(link, s))
+    return re.sub(r"\b(the|The) the commit", r"\1 commit", s)  # "the commit 4ac15d7" -> "the commit"
+
+
 PATH_RE = re.compile(
     r"""(?<![\w/:~.-])                                       # not already inside a URL or token
         (?P<path>(?:~|\.{1,2})?/[\w.~+-]+(?:/[\w.~+-]+)+/?    # /a/b/c, ~/a/b, ./a/b
@@ -236,7 +274,7 @@ def speakable(text: str) -> str | None:
             continue
         # Strip list markers so "- foo" reads as "foo", not "dash foo", and end each
         # item with a full stop so the items don't run together when spoken.
-        out = say_powers(drop_foreign_scripts(shorten_paths(strip_markdown(join_lines(lines)))))
+        out = say_powers(drop_foreign_scripts(shorten_paths(shorten_links(strip_markdown(join_lines(lines))))))
         kept.append(out if len(out) >= 15 else None)
 
     # A sentence ending in ":" introduces something. If what it introduced was
