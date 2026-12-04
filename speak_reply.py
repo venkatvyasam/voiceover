@@ -265,10 +265,10 @@ def speakable(text: str) -> str | None:
     kept: list[str | None] = []
     for block in re.split(r"\n\s*\n", text):
         b = block.strip()
-        if not b or b == "\x00" or b.startswith("#") or b.startswith(">"):
+        if not b or b == "\x00" or b.startswith(">"):
             kept.append(None)
             continue
-        lines = [ln for ln in b.splitlines() if not ln.lstrip().startswith("|")]
+        lines = [ln for ln in b.splitlines() if not ln.lstrip().startswith(("|", "#"))]
         if not lines:
             kept.append(None)                             # table-only block
             continue
