@@ -244,7 +244,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
           <tr><td><code>voice help</code></td><td></td><td>Show this list</td></tr>
         </tbody>
       </table></div>
-      <p>Speech stops by itself when you send your next message. The exception is a message that starts with <code>voice</code> or <code>vo</code>, so typing a voice command to Claude still works. If several Claude Code sessions are open, the newest reply interrupts the older one.</p>
+      <p>Speech stops by itself when you send your next message. The exception is a voice command sent as a message (<code>voice</code> or <code>vo</code> plus a few words, like <code>vo p</code>), for places where <code>!</code> doesn't run it directly: what's playing carries on, and Claude's reply to it isn't read aloud. If several Claude Code sessions are open, the newest reply interrupts the older one.</p>
       <div class="callout"><b>Pausing from inside Claude Code</b>By default, Claude replies after a <code>!</code> command, and that reply gets read aloud over what you just paused. To stop that, add <code>"respondToBashCommands": false</code> to <code>~/.claude/settings.json</code>, or run <code>voice</code> commands from a second Terminal window.</div>
     </section>
 
