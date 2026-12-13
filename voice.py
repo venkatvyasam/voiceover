@@ -39,6 +39,7 @@ Inside Claude Code, start with !   e.g.  ! voice pause
   voice +.2           speak faster by 0.2 (use - for slower)   vo -.1
   voice 1.3           set the speed (0.5 to 2)                 vo 1.3
   voice reset         speed back to the default (1.1)
+  voice toggle        pause, or resume if paused (space in an empty Claude Code prompt does this)
   voice status        what's muted or playing, and why the last reply was spoken or skipped
   voice mute          mute every session
   voice unmute        unmute every session
@@ -296,6 +297,19 @@ def main(args: list[str]) -> int:
             print("resumed")
         else:
             print("nothing paused")
+    elif cmd == "toggle":
+        # Pause, or resume if paused. The spacebar in Claude Code uses this (hooks/space.ts).
+        pid = speech_pid()
+        state = playback() if pid else ""
+        if state == "paused":
+            remove(DATA / "speak.pause")
+            print("resumed")
+        elif state:
+            (DATA / "speak.pause").write_text(str(pid))
+            print("paused")
+        else:
+            print("nothing playing")
+            return 1
     elif cmd in ("again", "a", "repeat", "replay"):
         if where.isdigit() and not 1 <= int(where) <= 3:
             print("voiceover keeps this session's last 3 replies: vo a, vo a 2 or vo a 3")

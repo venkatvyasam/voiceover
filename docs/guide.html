@@ -231,6 +231,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
         <tbody>
           <tr><td><code>voice stop</code></td><td><code>vo s</code></td><td>Stop speaking now</td></tr>
           <tr><td><code>voice pause</code></td><td><code>vo p</code></td><td>Pause, even before the first sound</td></tr>
+          <tr><td>space</td><td></td><td>In Claude Code, with the prompt box empty: pause, or resume if paused. Once you've typed something, space types a space as usual</td></tr>
           <tr><td><code>voice resume</code></td><td><code>vo r</code></td><td>Continue where it paused</td></tr>
           <tr><td><code>voice again</code></td><td><code>vo a</code></td><td>Say the last reply again (instant), even one that came while muted</td></tr>
           <tr><td><code>voice again 2</code></td><td><code>vo a 2</code></td><td>Say the reply before that (<code>vo a 3</code>: the one before that)</td></tr>
@@ -341,6 +342,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
         <thead><tr><th>File</th><th>Role</th></tr></thead>
         <tbody>
           <tr><td><code>.claude-plugin/</code>, <code>hooks/hooks.json</code></td><td>The plugin's label, its marketplace, and its three hooks</td></tr>
+          <tr><td><code>hooks/space.ts</code></td><td>Space in an empty prompt pauses or resumes (it runs <code>voice toggle</code>)</td></tr>
           <tr><td><code>session_start.sh</code>, <code>setup.sh</code></td><td>The SessionStart hook, and the setup it starts the first time (also <code>/voiceover:setup</code>)</td></tr>
           <tr><td><code>speak_reply.py</code></td><td>The Stop hook: decides whether to speak and what</td></tr>
           <tr><td><code>speak.py</code></td><td>Text to speech with Kokoro, chunked playback, saves the last reply for <code>voice again</code></td></tr>

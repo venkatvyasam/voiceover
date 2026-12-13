@@ -45,6 +45,7 @@ Type these in a terminal, or in Claude Code with a `!` in front (`! voice pause`
 |---|---|
 | `voice stop` (`vo s`) | stop speaking |
 | `voice pause` / `voice resume` (`vo p` / `vo r`) | pause / resume |
+| space, in an empty Claude Code prompt | pause, or resume if paused (`voice toggle` does the same) |
 | `voice again` (`vo a`) | say this session's last reply, even one that came while muted (outside Claude Code: the last reply from any session) |
 | `voice again 2` (`vo a 2`, `vo a 3`) | say the reply before that, or the one before that |
 | `vo +.2` / `vo -.1` | speak faster / slower by that much; remembered, and heard once the chunk playing now ends |
@@ -75,7 +76,8 @@ Then delete what it downloaded: `rm -rf ~/.claude/voiceover ~/.local/bin/voice ~
 | File | Role |
 |---|---|
 | `.claude-plugin/` | the plugin's label (`plugin.json`) and its one-plugin marketplace (`marketplace.json`) |
-| `hooks/hooks.json` | the plugin's three hooks: session start, reply finished (Stop), message sent |
+| `hooks/hooks.json` | the plugin's three hooks: session start, reply finished (Stop), message sent; and `space.ts` |
+| `hooks/space.ts` | space in an empty prompt runs `voice toggle` (pause or resume); anywhere else it types a space |
 | `session_start.sh` | **SessionStart hook**: starts the setup in the background if needed, warns about old install.sh hooks |
 | `setup.sh` | sets up the voice in `~/.claude/voiceover` and the `voice` / `vo` commands; `/voiceover:setup` runs it too |
 | `commands/setup.md` | the `/voiceover:setup` command |

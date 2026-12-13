@@ -1,5 +1,6 @@
 {
   "description": "voiceover: read Claude's replies aloud, stop when you type, and set up the voice on first use",
+  "modules": ["./space.ts"],
   "hooks": {
     "SessionStart": [
       { "hooks": [ { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/session_start.sh\"" } ] }
